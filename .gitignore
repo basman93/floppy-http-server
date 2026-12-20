@@ -1,0 +1,20 @@
+# Build
+/build/
+*.o
+/floppy_server
+/floppy_server.exe
+/src/*.o
+
+# Runtime database copies
+/db/*.dat
+/db/*.tmp
+
+# Local config
+/server.conf
+/server.ini
+
+# Editor / OS
+*~
+*.swp
+.DS_Store
+Thumbs.db

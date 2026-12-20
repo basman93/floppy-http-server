@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Floppy Blog</title>
+  <link rel="stylesheet" href="/demo/style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <p class="kicker">Floppy demo</p>
+      <h1 id="blog-title">Floppy Blog</h1>
+    </div>
+    <nav>
+      <button type="button" id="btn-login">Edit</button>
+      <button type="button" id="btn-logout" hidden>Log out</button>
+    </nav>
+  </header>
+
+  <p id="status" class="status" role="status">Loading …</p>
+  <p id="disk-hint" class="hint" hidden></p>
+
+  <main id="view"></main>
+
+  <section id="editor" hidden>
+    <h2>Edit posts</h2>
+    <form id="post-form">
+      <input type="hidden" id="post-id">
+      <label>Title <input id="post-title" maxlength="80" required></label>
+      <label>Text <textarea id="post-body" rows="6" maxlength="4000" required></textarea></label>
+      <div class="row">
+        <button type="submit" id="btn-apply">Apply</button>
+        <button type="button" id="btn-new">New post</button>
+      </div>
+    </form>
+    <ul id="edit-list"></ul>
+    <div class="row">
+      <button type="button" id="btn-save">Save</button>
+    </div>
+  </section>
+
+  <dialog id="login-dialog">
+    <form id="login-form" method="dialog">
+      <h2>Log in</h2>
+      <label>User <input id="login-user" autocomplete="username" required></label>
+      <label>Password <input id="login-pass" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" class="error" hidden>Invalid credentials.</p>
+      <div class="row">
+        <button type="submit" value="ok">Log in</button>
+        <button type="submit" value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/demo/app.js"></script>
+</body>
+</html>
