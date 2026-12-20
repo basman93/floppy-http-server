@@ -1,5 +1,7 @@
 #include "ini.h"
 #include "token.h"
+#include "module.h"
+#include "tmr.h"
 #include "floppy.h"
 
 #include <stdio.h>
@@ -63,9 +65,100 @@ static int parse_port_val(const char *s, int *out)
     return 0;
 }
 
-int ini_load(const char *path, int required,
-             int *port, char *data, size_t data_sz,
-             char *db, size_t db_sz, int *wsl)
+static int core_key(const char *key)
+{
+    return strcmp(key, "port") == 0 ||
+           strcmp(key, "data") == 0 ||
+           strcmp(key, "db") == 0 ||
+           strcmp(key, "wsl") == 0 ||
+           strncmp(key, "db.", 3) == 0 ||
+           strncmp(key, "module.", 7) == 0;
+}
+
+static int apply_core_key(const char *path, const char *key, const char *val,
+                          int *port, char *data, size_t data_sz,
+                          char *db, size_t db_sz, int *wsl)
+{
+    if (strcmp(key, "port") == 0) {
+        if (parse_port_val(val, port) != 0) {
+            fprintf(stderr, "Invalid port in %s\n", path);
+            return -1;
+        }
+    } else if (strcmp(key, "data") == 0) {
+        if (copy_val(data, data_sz, val) != 0) {
+            fprintf(stderr, "Invalid data path in %s\n", path);
+            return -1;
+        }
+    } else if (strcmp(key, "db") == 0) {
+        if (copy_val(db, db_sz, val) != 0) {
+            fprintf(stderr, "Invalid db path in %s\n", path);
+            return -1;
+        }
+    } else if (strcmp(key, "wsl") == 0) {
+        if (parse_bool(val, wsl) != 0) {
+            fprintf(stderr, "Invalid wsl value in %s\n", path);
+            return -1;
+        }
+    } else if (strncmp(key, "module.", 7) == 0) {
+        if (module_queue(key + 7, val) != 0) {
+            fprintf(stderr, "Invalid module '%s' in %s\n", key, path);
+            return -1;
+        }
+    } else if (strncmp(key, "db.", 3) == 0) {
+        char name[32];
+        char *dot = strrchr(key + 3, '.');
+        int access;
+        size_t nlen;
+        if (dot == NULL || dot == key + 3) {
+            fprintf(stderr, "Invalid db key '%s' in %s\n", key, path);
+            return -1;
+        }
+        nlen = (size_t)(dot - (key + 3));
+        if (nlen >= sizeof name) {
+            fprintf(stderr, "Invalid db key '%s' in %s\n", key, path);
+            return -1;
+        }
+        memcpy(name, key + 3, nlen);
+        name[nlen] = '\0';
+        if (strcmp(dot + 1, "copies") == 0) {
+            int copies;
+            if (strcmp(val, "1") == 0) {
+                copies = 1;
+            } else if (strcmp(val, "3") == 0 || val[0] == '\0') {
+                copies = FLOPPY_COPIES;
+            } else {
+                fprintf(stderr, "Invalid copies value for '%s' in %s\n", key, path);
+                return -1;
+            }
+            if (tmr_set_copies(name, copies) != 0) {
+                fprintf(stderr, "Invalid copies value for '%s' in %s\n", key, path);
+                return -1;
+            }
+            return 0;
+        }
+        if (strcmp(dot + 1, "read") == 0) {
+            access = TOKEN_READ;
+        } else if (strcmp(dot + 1, "write") == 0) {
+            access = TOKEN_WRITE;
+        } else if (strcmp(dot + 1, "delete") == 0) {
+            access = TOKEN_DELETE;
+        } else {
+            fprintf(stderr, "Invalid db key '%s' in %s\n", key, path);
+            return -1;
+        }
+        if (token_set(name, access, val) != 0) {
+            fprintf(stderr, "Invalid token value for '%s' in %s\n", key, path);
+            return -1;
+        }
+    } else {
+        return 1;
+    }
+    return 0;
+}
+
+static int read_config(const char *path, int required, int pass,
+                       int *port, char *data, size_t data_sz,
+                       char *db, size_t db_sz, int *wsl, int *deferred)
 {
     FILE *f;
     char line[FLOPPY_PATH_MAX + 32];
@@ -88,6 +181,7 @@ int ini_load(const char *path, int required,
         char *eq;
         char *key;
         char *val;
+        int rc;
 
         lineno++;
         if (strchr(line, '\n') == NULL && !feof(f)) {
@@ -116,64 +210,58 @@ int ini_load(const char *path, int required,
         trim(key);
         trim(val);
 
-        if (strcmp(key, "port") == 0) {
-            if (parse_port_val(val, port) != 0) {
-                fprintf(stderr, "Invalid port in %s\n", path);
+        if (pass == 0) {
+            rc = apply_core_key(path, key, val, port, data, data_sz, db, db_sz, wsl);
+            if (rc < 0) {
                 fclose(f);
                 return -1;
             }
-        } else if (strcmp(key, "data") == 0) {
-            if (copy_val(data, data_sz, val) != 0) {
-                fprintf(stderr, "Invalid data path in %s\n", path);
+            if (rc > 0) {
+                if (deferred != NULL) {
+                    *deferred = 1;
+                }
+            }
+        } else if (!core_key(key)) {
+            if (module_config(key, val) != 0) {
                 fclose(f);
                 return -1;
             }
-        } else if (strcmp(key, "db") == 0) {
-            if (copy_val(db, db_sz, val) != 0) {
-                fprintf(stderr, "Invalid db path in %s\n", path);
-                fclose(f);
-                return -1;
-            }
-        } else if (strcmp(key, "wsl") == 0) {
-            if (parse_bool(val, wsl) != 0) {
-                fprintf(stderr, "Invalid wsl value in %s\n", path);
-                fclose(f);
-                return -1;
-            }
-        } else if (strncmp(key, "db.", 3) == 0) {
-            char *dot = strrchr(key + 3, '.');
-            int access;
-            if (dot == NULL || dot == key + 3) {
-                fprintf(stderr, "Invalid db key '%s' in %s\n", key, path);
-                fclose(f);
-                return -1;
-            }
-            if (strcmp(dot + 1, "read") == 0) {
-                access = TOKEN_READ;
-            } else if (strcmp(dot + 1, "write") == 0) {
-                access = TOKEN_WRITE;
-            } else if (strcmp(dot + 1, "delete") == 0) {
-                access = TOKEN_DELETE;
-            } else {
-                fprintf(stderr, "Invalid db key '%s' in %s\n", key, path);
-                fclose(f);
-                return -1;
-            }
-            *dot = '\0';
-            if (token_set(key + 3, access, val) != 0) {
-                *dot = '.';
-                fprintf(stderr, "Invalid token value for '%s' in %s\n", key, path);
-                fclose(f);
-                return -1;
-            }
-            *dot = '.';
-        } else {
-            fprintf(stderr, "Unknown config key '%s' in %s\n", key, path);
-            fclose(f);
-            return -1;
         }
     }
 
     fclose(f);
     return 0;
+}
+
+int ini_load(const char *path, int required,
+             int *port, char *data, size_t data_sz,
+             char *db, size_t db_sz, int *wsl)
+{
+    int deferred = 0;
+
+    module_reset();
+    if (read_config(path, required, 0, port, data, data_sz, db, db_sz, wsl,
+                    &deferred) != 0) {
+        return -1;
+    }
+    if (deferred && module_queued() == 0) {
+        /* Re-read so the unknown key is reported with the original message. */
+        return read_config(path, required, 1, port, data, data_sz, db, db_sz, wsl,
+                           NULL);
+    }
+    return 0;
+}
+
+int ini_apply_modules(const char *path)
+{
+    int port = 0;
+    int wsl = 0;
+    char data[2];
+    char db[2];
+
+    if (module_queued() == 0) {
+        return 0;
+    }
+    return read_config(path, 1, 1, &port, data, sizeof data, db, sizeof db, &wsl,
+                       NULL);
 }

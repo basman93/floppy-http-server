@@ -2,6 +2,7 @@
 #include "tmr.h"
 #include "ini.h"
 #include "sha256.h"
+#include "module.h"
 #include "floppy.h"
 
 #include <stdio.h>
@@ -202,6 +203,15 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    module_set_host(port, data_dir, db_dir);
+    if (module_queued() > 0) {
+        if (module_load_all() != 0 ||
+            ini_apply_modules(config_path) != 0 ||
+            module_init_all() != 0) {
+            return 1;
+        }
+    }
+
 #ifdef _WIN32
     listen_fd = (int)socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listen_fd == INVALID_SOCKET) {
@@ -231,7 +241,7 @@ int main(int argc, char **argv)
 #endif
         return 1;
     }
-    if (listen(listen_fd, 8) != 0) {
+    if (listen(listen_fd, FLOPPY_LISTEN_BACKLOG) != 0) {
 #ifdef _WIN32
         fprintf(stderr, "listen failed\n");
 #else
@@ -244,6 +254,9 @@ int main(int argc, char **argv)
             wsl ? "0.0.0.0" : "127.0.0.1", port);
     fprintf(stderr, "static files: %s\n", data_dir);
     fprintf(stderr, "databases:    %s\n", db_dir);
+    if (module_queued() > 0) {
+        fprintf(stderr, "modules:      %d\n", module_queued());
+    }
 
     for (;;) {
         int client;
@@ -262,6 +275,10 @@ int main(int argc, char **argv)
             continue;
         }
 #endif
+        if (module_on_accept(client) != 0) {
+            floppy_io_close(client);
+            continue;
+        }
         http_handle(client);
     }
 

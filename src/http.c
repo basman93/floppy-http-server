@@ -1,6 +1,7 @@
 #include "http.h"
 #include "tmr.h"
 #include "token.h"
+#include "module.h"
 #include "floppy.h"
 
 #include <stdio.h>
@@ -50,42 +51,6 @@ void http_set_port(int port)
     if (port >= 1 && port <= 65535) {
         listen_port = port;
     }
-}
-
-static int sock_recv(int fd, char *buf, int n)
-{
-#ifdef _WIN32
-    return recv(fd, buf, n, 0);
-#else
-    return (int)recv(fd, buf, (size_t)n, 0);
-#endif
-}
-
-static int sock_send_all(int fd, const char *buf, size_t n)
-{
-    size_t sent = 0;
-    while (sent < n) {
-        int chunk;
-#ifdef _WIN32
-        chunk = send(fd, buf + sent, (int)(n - sent), 0);
-#else
-        chunk = (int)send(fd, buf + sent, n - sent, 0);
-#endif
-        if (chunk <= 0) {
-            return -1;
-        }
-        sent += (size_t)chunk;
-    }
-    return 0;
-}
-
-static void sock_close(int fd)
-{
-#ifdef _WIN32
-    closesocket(fd);
-#else
-    close(fd);
-#endif
 }
 
 static void sock_timeouts(int fd)
@@ -418,12 +383,18 @@ static void send_response(int fd, int code, const char *reason,
     if (n < 0 || (size_t)n >= sizeof hdr) {
         return;
     }
-    if (sock_send_all(fd, hdr, (size_t)n) != 0) {
+    if (floppy_io_send_all(fd, hdr, (size_t)n) != 0) {
         return;
     }
     if (!head_only && body != NULL && body_len > 0) {
-        sock_send_all(fd, (const char *)body, body_len);
+        floppy_io_send_all(fd, (const char *)body, body_len);
     }
+}
+
+void http_reply(int fd, int code, const char *reason, const char *ctype,
+                const unsigned char *body, size_t body_len, int head_only)
+{
+    send_response(fd, code, reason, ctype, NULL, body, body_len, head_only);
 }
 
 static void send_text(int fd, int code, const char *reason, const char *msg, int head_only)
@@ -452,7 +423,7 @@ static int read_headers(int fd, char *buf, int cap, int *got)
     int n = 0;
 
     while (n < cap) {
-        int r = sock_recv(fd, buf + n, 1);
+        int r = floppy_io_recv(fd, buf + n, 1);
         if (r <= 0) {
             return -1;
         }
@@ -542,7 +513,7 @@ static int read_body(int fd, unsigned char *buf, long len)
         if (want > 4096) {
             want = 4096;
         }
-        r = sock_recv(fd, (char *)buf + got, want);
+        r = floppy_io_recv(fd, (char *)buf + got, want);
         if (r <= 0) {
             return -1;
         }
@@ -874,6 +845,7 @@ void http_handle(int fd)
     char *sp2;
     char *line_end;
     char *q;
+    const char *query = "";
     size_t reqlen;
     long content_length = 0;
     int have_cl = 0;
@@ -885,27 +857,27 @@ void http_handle(int fd)
 
     headers = (char *)malloc(FLOPPY_HEADER_MAX + 1);
     if (headers == NULL) {
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
 
     if (read_headers(fd, headers, FLOPPY_HEADER_MAX, &hlen) != 0) {
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
 
     line_end = strstr(headers, "\r\n");
     if (line_end == NULL) {
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
     reqlen = (size_t)(line_end - headers);
     if (reqlen == 0 || reqlen >= sizeof reqline) {
         send_text(fd, 414, "URI Too Long", "URI Too Long\n", 0);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
     memcpy(reqline, headers, reqlen);
@@ -915,7 +887,7 @@ void http_handle(int fd)
     if (sp1 == NULL) {
         send_text(fd, 400, "Bad Request", "Bad Request\n", 0);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
     *sp1 = '\0';
@@ -923,7 +895,7 @@ void http_handle(int fd)
     if (sp2 == NULL) {
         send_text(fd, 400, "Bad Request", "Bad Request\n", 0);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
     *sp2 = '\0';
@@ -933,7 +905,7 @@ void http_handle(int fd)
         strlen(sp1 + 1) >= sizeof path) {
         send_text(fd, 414, "URI Too Long", "URI Too Long\n", 0);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
     strcpy(method, reqline);
@@ -943,18 +915,19 @@ void http_handle(int fd)
     if (strncmp(version, "HTTP/1.", 7) != 0) {
         send_text(fd, 505, "HTTP Version Not Supported", "HTTP Version Not Supported\n", 0);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
 
     q = strchr(path, '?');
     if (q) {
         *q = '\0';
+        query = q + 1;
     }
     if (url_decode(path) != 0) {
         send_text(fd, 400, "Bad Request", "Bad Request\n", 0);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
 
@@ -964,7 +937,7 @@ void http_handle(int fd)
         if (hv <= 0 || !host_ok(host)) {
             send_text(fd, 403, "Forbidden", "Forbidden\n", 0);
             free(headers);
-            sock_close(fd);
+            floppy_io_close(fd);
             return;
         }
     }
@@ -980,7 +953,7 @@ void http_handle(int fd)
             (ov == 0 && rv > 0 && !local_http_url_ok(referer, 1))) {
             send_text(fd, 403, "Forbidden", "Forbidden\n", 0);
             free(headers);
-            sock_close(fd);
+            floppy_io_close(fd);
             return;
         }
     }
@@ -988,14 +961,14 @@ void http_handle(int fd)
     if (header_value(headers, "Transfer-Encoding", te, sizeof te) != 0) {
         send_text(fd, 501, "Not Implemented", "Transfer-Encoding not supported\n", 0);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
 
     if (parse_content_length(headers, &content_length, &have_cl) != 0) {
         send_text(fd, 400, "Bad Request", "Bad Content-Length\n", 0);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
 
@@ -1003,7 +976,7 @@ void http_handle(int fd)
         send_response(fd, 204, "No Content", "text/plain; charset=utf-8",
                       NULL, NULL, 0, 1);
         free(headers);
-        sock_close(fd);
+        floppy_io_close(fd);
         return;
     }
 
@@ -1019,20 +992,48 @@ void http_handle(int fd)
                 send_text(fd, 413, "Payload Too Large", "Payload Too Large\n", 0);
             }
             free(headers);
-            sock_close(fd);
+            floppy_io_close(fd);
             return;
         }
         body = (unsigned char *)malloc((size_t)content_length);
         if (body == NULL) {
             send_text(fd, 500, "Internal Server Error", "Out of memory\n", 0);
             free(headers);
-            sock_close(fd);
+            floppy_io_close(fd);
             return;
         }
         if (read_body(fd, body, content_length) != 0) {
             free(body);
             free(headers);
-            sock_close(fd);
+            floppy_io_close(fd);
+            return;
+        }
+    }
+
+    {
+        floppy_request req;
+        int mh;
+
+        req.fd = fd;
+        req.method = method;
+        req.path = path;
+        req.query = query;
+        req.headers = headers;
+        req.body = body;
+        req.body_len = have_cl ? content_length : 0;
+        req.have_length = have_cl;
+        mh = module_handle(&req);
+        if (mh < 0) {
+            send_text(fd, 500, "Internal Server Error", "Internal Server Error\n", 0);
+            free(body);
+            free(headers);
+            floppy_io_close(fd);
+            return;
+        }
+        if (mh == FLOPPY_MOD_DONE) {
+            free(body);
+            free(headers);
+            floppy_io_close(fd);
             return;
         }
     }
@@ -1062,5 +1063,5 @@ void http_handle(int fd)
 
     free(body);
     free(headers);
-    sock_close(fd);
+    floppy_io_close(fd);
 }

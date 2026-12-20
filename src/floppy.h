@@ -18,5 +18,8 @@
 #define FLOPPY_CONFIG      "server.conf"
 #define FLOPPY_TOKEN_MAX   64
 #define FLOPPY_TOKEN_SLOTS 16
+#define FLOPPY_MODULE_MAX  8
+#define FLOPPY_MODULE_NAME_MAX 15
+#define FLOPPY_LISTEN_BACKLOG 8
 
 #endif

@@ -1,8 +1,8 @@
 # Floppy HTTP Server
 
-Small C99 HTTP server for a web application on a 1.44 MB floppy disk (FAT12). The server serves static files from `data/` and stores database blobs with triple redundancy under `db/`. Application logic lives in the browser.
+Small C99 HTTP server for a web application on a 1.44 MB floppy disk (FAT12). The server serves static files from `data/` and stores database blobs under `db/`, with three copies by default. Application logic lives in the browser.
 
-Lua and TLS support are not included.
+The default build contains the HTTP core and the module loader. Lua and TLS can follow later as optional modules.
 
 ## Build
 
@@ -11,9 +11,12 @@ make            # Release → build/release/floppy_server
 make debug      # Debug   → build/debug/floppy_server
 make all        # both
 make clean      # removes build/
+make test       # unit tests and HTTP smoke test
 ```
 
-Release is optimized, stripped, and built without unwind tables. Debug builds with `-O0 -g`. On Windows the Makefile links `ws2_32` (`mingw32-make`).
+Tests live in `tests/` and run from `build/test/`. They are not copied to the floppy. `make test` deletes `build/test/` afterwards.
+
+Release is optimized, stripped, and built without unwind tables. Debug builds with `-O0 -g`. Linux links `libdl` for the module loader. On Windows the Makefile links `ws2_32` (`mingw32-make`).
 
 ## Start
 
@@ -46,9 +49,23 @@ db=db
 wsl=0
 db.blog.write=plain:admin
 db.blog.delete=plain:admin
+db.note.copies=1
 ```
 
-Keys: `port`, `data`, `db`, `wsl`, plus optional `db.<name>.read`, `db.<name>.write`, and `db.<name>.delete`. Token values: `plain:<token>` or `sha256:<64 hex>`. Empty or missing tokens leave that action open.
+Keys: `port`, `data`, `db`, `wsl`, plus optional `db.<name>.read`, `db.<name>.write`, `db.<name>.delete`, and `db.<name>.copies`. Token values: `plain:<token>` or `sha256:<64 hex>`. Empty or missing tokens leave that action open. `copies` is `1` or `3`; omitted means `3`.
+
+Optional modules:
+
+```
+module.echo=echo.mod
+echo.body=pong
+```
+
+- `module.<name>=<path>` loads a shared library. A bare file name is read from the current directory.
+- Keys `<name>.<key>` belong to that module and are applied after the library is loaded.
+- Unknown keys are rejected.
+- At most 8 modules. Module names are 1–15 characters from `a-z`, `0-9`, `_`, `-`.
+- On a FAT12 floppy, use 8.3 file names such as `lua.mod`.
 
 ## Demo
 
@@ -69,16 +86,19 @@ Blob API (`/db/<name>`, name 1–7 characters from `a-z`, `0-9`, `_`, `-`):
 - `GET /db/<name>`: repaired raw stream, `application/octet-stream`, or `404`
 - `HEAD /db/<name>`: existence and `Content-Length` without reading content
 - `PUT` / `POST`: raw body, `201` on create, `200` on update
-- `DELETE`: removes the three copies, `204` or `404`
+- `DELETE`: removes the copies, `204` or `404`
 - `OPTIONS`: `204`
 - Configured tokens require `Authorization: Bearer <token>`, otherwise `401`
 - Maximum blob size: 400 KB, otherwise `413`
 
 ## Storage
 
-- A resource `<name>` is stored as `db/<name>1.dat`, `db/<name>2.dat`, `db/<name>3.dat`
-- Writes go to all `*.tmp` files first, then rename the three copies
-- Reads use majority voting across the three copies and repair damaged copies
+- Default: a resource `<name>` is stored as `db/<name>1.dat`, `db/<name>2.dat`, `db/<name>3.dat`
+- `db.<name>.copies=1` stores only `db/<name>1.dat`
+- Writes go to the matching `*.tmp` files first, then rename the live copies
+- With three copies, reads use majority voting and repair damaged copies
+- Switching a database to one copy takes effect on the next write, which also removes leftover `2` and `3` files
+- Switching back to three copies lets the next read recreate the missing copies
 
 ## Security
 
@@ -88,12 +108,41 @@ Blob API (`/db/<name>`, name 1–7 characters from `a-z`, `0-9`, `_`, `-`):
 - No `Access-Control-Allow-Origin: *`
 - Socket timeout 10 seconds, static files max. 512 KB
 
+## Modules
+
+A module is a shared library that exports:
+
+```c
+const floppy_module *floppy_module_entry(const floppy_host *host);
+```
+
+The ABI is in `include/floppy_module.h`. A module includes that header only and is built with `-Iinclude`. It can take config keys, handle HTTP requests, and optionally wrap accept/read/write for transports such as TLS. `tests/echo_mod.c` is a minimal example used by `make test`.
+
 ## Limits
 
-- Floppy: 1.44 MB, FAT12
-- Database names at most 7 characters, because of `<name>1.dat`
+| Limit | Value |
+| --- | --- |
+| Floppy capacity | 1.44 MB, FAT12, 8.3 names |
+| Default bind | `127.0.0.1:8080` |
+| TCP port | 1–65535 |
+| Listen backlog | 8 |
+| Database name | 1–7 characters from `a-z`, `0-9`, `_`, `-` |
+| Database copies | `1` or `3` per database, default `3` |
+| Blob size | 400 KB |
+| Static file size | 512 KB |
+| Request headers | 8192 bytes |
+| Path buffer | 512 bytes |
+| Resolved path | 1024 bytes |
+| Socket timeout | 10 seconds |
+| Token length | 64 characters |
+| Token slots | 16 databases |
+| Modules | 8 |
+| Module name | 1–15 characters from `a-z`, `0-9`, `_`, `-` |
+| Module ABI | 1 |
+
 - Target systems: Linux and Windows
-- No external libraries: no SQLite, no Lua, no OpenSSL
+- Default build: POSIX, Winsock, and the system loader (`dlopen` / `LoadLibrary`)
+- Optional modules are separate shared libraries
 
 ## License
 

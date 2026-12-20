@@ -8,12 +8,12 @@
 CC      ?= gcc
 STD     := -std=c99 -Wall -Wextra
 # strncasecmp and related declarations under a strict C99 dialect.
-CPPFLAGS ?= -Isrc -D_DEFAULT_SOURCE
+CPPFLAGS ?= -Isrc -Iinclude -D_DEFAULT_SOURCE
 LDFLAGS ?=
 LDLIBS  ?=
 
-SRC     := src/main.c src/http.c src/tmr.c src/ini.c src/token.c src/sha256.c
-HDR     := src/floppy.h src/tmr.h src/http.h src/ini.h src/token.h src/sha256.h
+SRC     := src/main.c src/http.c src/tmr.c src/ini.c src/token.c src/sha256.c src/module.c
+HDR     := src/floppy.h src/tmr.h src/http.h src/ini.h src/token.h src/sha256.h src/module.h include/floppy_module.h
 
 MODE    ?= release
 
@@ -35,11 +35,16 @@ OBJ     := $(SRC:src/%.c=$(BUILD)/%.o)
 ifeq ($(OS),Windows_NT)
   TARGET := $(BUILD)/floppy_server.exe
   LDLIBS += -lws2_32
+  MOD_EXT := dll
+  MOD_CFLAGS :=
 else
   TARGET := $(BUILD)/floppy_server
+  LDLIBS += -ldl
+  MOD_EXT := mod
+  MOD_CFLAGS := -fPIC
 endif
 
-.PHONY: all release debug clean
+.PHONY: all release debug test clean
 
 all: release debug
 
@@ -65,6 +70,22 @@ $(TARGET): $(OBJ)
 
 $(BUILD)/%.o: src/%.c $(HDR) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+# Tests stay in the repo and under build/test. They are not part of data/.
+test: release
+	mkdir -p build/test/src build/test/tests
+	$(CC) $(CPPFLAGS) $(STD) -O0 -g -c -o build/test/src/tmr.o src/tmr.c
+	$(CC) $(CPPFLAGS) $(STD) -O0 -g -c -o build/test/src/ini.o src/ini.c
+	$(CC) $(CPPFLAGS) $(STD) -O0 -g -c -o build/test/src/token.o src/token.c
+	$(CC) $(CPPFLAGS) $(STD) -O0 -g -c -o build/test/src/sha256.o src/sha256.c
+	$(CC) $(CPPFLAGS) $(STD) -O0 -g -c -o build/test/src/module.o src/module.c
+	$(CC) $(CPPFLAGS) $(STD) -O0 -g -c -o build/test/src/http.o src/http.c
+	$(CC) $(CPPFLAGS) $(STD) -O0 -g -c -o build/test/tests/unit.o tests/unit.c
+	$(CC) -Iinclude $(STD) $(MOD_CFLAGS) -shared -o build/test/echo.$(MOD_EXT) tests/echo_mod.c
+	$(CC) $(STD) -O0 -g -o build/test/unit build/test/src/tmr.o build/test/src/ini.o build/test/src/token.o build/test/src/sha256.o build/test/src/module.o build/test/src/http.o build/test/tests/unit.o $(LDLIBS)
+	./build/test/unit
+	sh tests/smoke.sh ./build/release/floppy_server build/test/echo.$(MOD_EXT)
+	rm -rf build/test
 
 clean:
 ifeq ($(OS),Windows_NT)

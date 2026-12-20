@@ -16,6 +16,13 @@
 
 static char db_dir[FLOPPY_PATH_MAX] = FLOPPY_DB_DIR;
 
+typedef struct {
+    char name[FLOPPY_NAME_MAX + 1];
+    int copies;
+} copy_slot;
+
+static copy_slot copy_slots[FLOPPY_TOKEN_SLOTS];
+
 static int name_char_ok(char c)
 {
     return (c >= 'a' && c <= 'z') ||
@@ -74,6 +81,57 @@ int tmr_set_db_dir(const char *dir)
     }
     memcpy(db_dir, dir, n);
     db_dir[n] = '\0';
+    return 0;
+}
+
+int tmr_copies(const char *name)
+{
+    int i;
+
+    if (name == NULL) {
+        return FLOPPY_COPIES;
+    }
+    for (i = 0; i < FLOPPY_TOKEN_SLOTS; i++) {
+        if (copy_slots[i].name[0] != '\0' && strcmp(copy_slots[i].name, name) == 0) {
+            return copy_slots[i].copies;
+        }
+    }
+    return FLOPPY_COPIES;
+}
+
+int tmr_set_copies(const char *name, int copies)
+{
+    int i;
+    int free_i = -1;
+
+    if (!tmr_name_ok(name) || (copies != 1 && copies != FLOPPY_COPIES)) {
+        return -1;
+    }
+    for (i = 0; i < FLOPPY_TOKEN_SLOTS; i++) {
+        if (copy_slots[i].name[0] == '\0') {
+            if (free_i < 0) {
+                free_i = i;
+            }
+            continue;
+        }
+        if (strcmp(copy_slots[i].name, name) == 0) {
+            if (copies == FLOPPY_COPIES) {
+                copy_slots[i].name[0] = '\0';
+                copy_slots[i].copies = 0;
+            } else {
+                copy_slots[i].copies = copies;
+            }
+            return 0;
+        }
+    }
+    if (copies == FLOPPY_COPIES) {
+        return 0;
+    }
+    if (free_i < 0) {
+        return -1;
+    }
+    memcpy(copy_slots[free_i].name, name, strlen(name) + 1);
+    copy_slots[free_i].copies = copies;
     return 0;
 }
 
@@ -139,7 +197,7 @@ static int file_size(const char *path, long *out, int *exists)
     return 0;
 }
 
-static long consensus_length(const long *sz, const int *present)
+static long consensus_length(const long *sz, const int *present, int copies)
 {
     int i;
     int n = 0;
@@ -147,7 +205,7 @@ static long consensus_length(const long *sz, const int *present)
     int j;
     int k;
 
-    for (i = 0; i < FLOPPY_COPIES; i++) {
+    for (i = 0; i < copies; i++) {
         if (present[i] && sz[i] >= 0) {
             vals[n++] = sz[i];
         }
@@ -281,6 +339,17 @@ static void drop_tmp_copies(const char *name)
     }
 }
 
+static void drop_extra_copies(const char *name, int copies)
+{
+    int i;
+
+    for (i = copies; i < FLOPPY_COPIES; i++) {
+        char path[FLOPPY_FILE_MAX];
+        copy_path(path, sizeof path, name, i + 1, ".dat");
+        remove(path);
+    }
+}
+
 static int write_copy_atomic(const char *name, int copy, const unsigned char *data, size_t len)
 {
     if (write_tmp_copy(name, copy, data, len) != 0) {
@@ -356,12 +425,16 @@ static int read_copy(const char *name, int copy, unsigned char **out, long *out_
     return 0;
 }
 
-static int copies_exist(const char *name, int *present, long *sz)
+static int copies_exist(const char *name, int copies, int *present, long *sz)
 {
     int i;
     int any = 0;
 
     for (i = 0; i < FLOPPY_COPIES; i++) {
+        present[i] = 0;
+        sz[i] = 0;
+    }
+    for (i = 0; i < copies; i++) {
         char path[FLOPPY_FILE_MAX];
         copy_path(path, sizeof path, name, i + 1, ".dat");
         if (file_size(path, &sz[i], &present[i]) != 0) {
@@ -380,15 +453,17 @@ int tmr_head(const char *name, long *out_len)
     long sz[FLOPPY_COPIES];
     int rc;
     long len;
+    int copies;
 
     if (!tmr_name_ok(name)) {
         return -1;
     }
-    rc = copies_exist(name, present, sz);
+    copies = tmr_copies(name);
+    rc = copies_exist(name, copies, present, sz);
     if (rc != 0) {
         return rc;
     }
-    len = consensus_length(sz, present);
+    len = consensus_length(sz, present, copies);
     if (len < 0) {
         /* All present copies have an unusable length. */
         len = 0;
@@ -405,7 +480,7 @@ int tmr_is_new(const char *name, int *is_new)
     long sz[FLOPPY_COPIES];
     int rc;
 
-    rc = copies_exist(name, present, sz);
+    rc = copies_exist(name, tmr_copies(name), present, sz);
     if (rc < 0) {
         return -1;
     }
@@ -416,6 +491,7 @@ int tmr_is_new(const char *name, int *is_new)
 static unsigned char vote_byte(const unsigned char *const *buf,
                                const long *len,
                                const int *present,
+                               int copies,
                                long pos)
 {
     int bit;
@@ -427,7 +503,7 @@ static unsigned char vote_byte(const unsigned char *const *buf,
         int i;
         unsigned char mask = (unsigned char)(1u << bit);
 
-        for (i = 0; i < FLOPPY_COPIES; i++) {
+        for (i = 0; i < copies; i++) {
             if (!present[i] || len[i] < 0 || pos >= len[i] || buf[i] == NULL) {
                 continue;
             }
@@ -441,7 +517,7 @@ static unsigned char vote_byte(const unsigned char *const *buf,
             out = (unsigned char)(out | mask);
         } else if (ones == zeros && ones > 0) {
             /* Tie (two copies disagree, third absent): keep the lowest copy. */
-            for (i = 0; i < FLOPPY_COPIES; i++) {
+            for (i = 0; i < copies; i++) {
                 if (present[i] && len[i] >= 0 && pos < len[i] && buf[i] != NULL) {
                     if (buf[i][pos] & mask) {
                         out = (unsigned char)(out | mask);
@@ -479,15 +555,19 @@ int tmr_read(const char *name, unsigned char **out, size_t *out_len)
     long clen;
     unsigned char *data;
     int need_heal = 0;
+    int copies;
 
     if (!tmr_name_ok(name) || out == NULL || out_len == NULL) {
         return -1;
     }
 
+    copies = tmr_copies(name);
     for (i = 0; i < FLOPPY_COPIES; i++) {
         buf[i] = NULL;
         len[i] = 0;
         present[i] = 0;
+    }
+    for (i = 0; i < copies; i++) {
         if (read_copy(name, i + 1, &buf[i], &len[i], &present[i]) != 0) {
             int j;
             for (j = 0; j < i; j++) {
@@ -503,7 +583,7 @@ int tmr_read(const char *name, unsigned char **out, size_t *out_len)
         return 1;
     }
 
-    clen = consensus_length(len, present);
+    clen = consensus_length(len, present, copies);
     if (clen < 0) {
         clen = 0;
     }
@@ -521,11 +601,12 @@ int tmr_read(const char *name, unsigned char **out, size_t *out_len)
             return -1;
         }
         for (i = 0; i < clen; i++) {
-            data[i] = vote_byte((const unsigned char *const *)buf, len, present, i);
+            data[i] = vote_byte((const unsigned char *const *)buf, len, present,
+                                copies, i);
         }
     }
 
-    for (i = 0; i < FLOPPY_COPIES; i++) {
+    for (i = 0; i < copies; i++) {
         if (!copy_matches(buf[i], len[i], present[i], data, (size_t)clen)) {
             need_heal = 1;
             break;
@@ -533,7 +614,7 @@ int tmr_read(const char *name, unsigned char **out, size_t *out_len)
     }
 
     if (need_heal) {
-        for (i = 0; i < FLOPPY_COPIES; i++) {
+        for (i = 0; i < copies; i++) {
             if (!copy_matches(buf[i], len[i], present[i], data, (size_t)clen)) {
                 if (write_copy_atomic(name, i + 1, data, (size_t)clen) != 0) {
                     /* Still return the repaired bytes; healing can retry later. */
@@ -554,6 +635,7 @@ int tmr_read(const char *name, unsigned char **out, size_t *out_len)
 int tmr_write(const char *name, const unsigned char *data, size_t len)
 {
     int i;
+    int copies;
 
     if (!tmr_name_ok(name) || len > FLOPPY_BLOB_MAX) {
         return -1;
@@ -561,19 +643,22 @@ int tmr_write(const char *name, const unsigned char *data, size_t len)
     if (len > 0 && data == NULL) {
         return -1;
     }
+    copies = tmr_copies(name);
     /* Write every temp copy before replacing any live file. */
-    for (i = 0; i < FLOPPY_COPIES; i++) {
+    for (i = 0; i < copies; i++) {
         if (write_tmp_copy(name, i + 1, data, len) != 0) {
             drop_tmp_copies(name);
             return -1;
         }
     }
-    for (i = 0; i < FLOPPY_COPIES; i++) {
+    for (i = 0; i < copies; i++) {
         if (commit_tmp_copy(name, i + 1) != 0) {
             drop_tmp_copies(name);
             return -1;
         }
     }
+    drop_extra_copies(name, copies);
+    drop_tmp_copies(name);
     return 0;
 }
 
@@ -588,7 +673,7 @@ int tmr_delete(const char *name)
     if (!tmr_name_ok(name)) {
         return -1;
     }
-    rc = copies_exist(name, present, sz);
+    rc = copies_exist(name, tmr_copies(name), present, sz);
     if (rc < 0) {
         return -1;
     }
