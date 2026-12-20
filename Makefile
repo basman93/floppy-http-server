@@ -33,12 +33,12 @@ CFLAGS  ?= $(STD) $(CFLAGS_MODE)
 OBJ     := $(SRC:src/%.c=$(BUILD)/%.o)
 
 ifeq ($(OS),Windows_NT)
-  TARGET := $(BUILD)/floppy_server.exe
+  TARGET := $(BUILD)/floppy-http-server.exe
   LDLIBS += -lws2_32
   MOD_EXT := dll
   MOD_CFLAGS :=
 else
-  TARGET := $(BUILD)/floppy_server
+  TARGET := $(BUILD)/floppy-http-server
   LDLIBS += -ldl
   MOD_EXT := mod
   MOD_CFLAGS := -fPIC
@@ -84,14 +84,14 @@ test: release
 	$(CC) -Iinclude $(STD) $(MOD_CFLAGS) -shared -o build/test/echo.$(MOD_EXT) tests/echo_mod.c
 	$(CC) $(STD) -O0 -g -o build/test/unit build/test/src/tmr.o build/test/src/ini.o build/test/src/token.o build/test/src/sha256.o build/test/src/module.o build/test/src/http.o build/test/tests/unit.o $(LDLIBS)
 	./build/test/unit
-	sh tests/smoke.sh ./build/release/floppy_server build/test/echo.$(MOD_EXT)
+	sh tests/smoke.sh ./build/release/floppy-http-server build/test/echo.$(MOD_EXT)
 	rm -rf build/test
 
 clean:
 ifeq ($(OS),Windows_NT)
 	if exist build rmdir /S /Q build
-	-del /Q src\*.o floppy_server.exe floppy_server 2>nul
+	-del /Q src\*.o floppy-http-server.exe floppy-http-server floppy_server.exe floppy_server 2>nul
 else
 	rm -rf build
-	rm -f src/*.o floppy_server
+	rm -f src/*.o floppy-http-server floppy_server
 endif

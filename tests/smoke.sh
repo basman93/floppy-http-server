@@ -2,7 +2,7 @@
 # HTTP smoke test. Uses a temp dir and removes it afterwards.
 set -eu
 
-server=${1:-./build/release/floppy_server}
+server=${1:-./build/release/floppy-http-server}
 mod=${2:-}
 port=18080
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)

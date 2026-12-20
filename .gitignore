@@ -1,6 +1,8 @@
 # Build
 /build/
 *.o
+/floppy-http-server
+/floppy-http-server.exe
 /floppy_server
 /floppy_server.exe
 /src/*.o

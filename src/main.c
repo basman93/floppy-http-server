@@ -250,7 +250,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    fprintf(stderr, "floppy_server listening on http://%s:%d\n",
+    fprintf(stderr, "floppy-http-server listening on http://%s:%d\n",
             wsl ? "0.0.0.0" : "127.0.0.1", port);
     fprintf(stderr, "static files: %s\n", data_dir);
     fprintf(stderr, "databases:    %s\n", db_dir);

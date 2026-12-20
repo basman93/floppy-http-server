@@ -30,7 +30,7 @@ Tiny C99 HTTP server for a floppy web app. The server serves files from `data/` 
 
 ```bash
 make
-./build/release/floppy_server
+./build/release/floppy-http-server
 make debug
 ```
 

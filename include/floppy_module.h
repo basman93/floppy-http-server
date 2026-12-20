@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 /*
- * Public ABI for loadable floppy_server modules.
+ * Public ABI for loadable floppy-http-server modules.
  * Include this header only; core internals stay in src/.
  *
  * A module is a shared library that exports:

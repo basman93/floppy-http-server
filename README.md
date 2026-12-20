@@ -1,14 +1,16 @@
-# Floppy HTTP Server
+# floppy-http-server
 
 Small C99 HTTP server for a web application on a 1.44 MB floppy disk (FAT12). The server serves static files from `data/` and stores database blobs under `db/`, with three copies by default. Application logic lives in the browser.
+
+Repository: https://github.com/basman93/floppy-http-server
 
 The default build contains the HTTP core and the module loader. Lua and TLS can follow later as optional modules.
 
 ## Build
 
 ```bash
-make            # Release → build/release/floppy_server
-make debug      # Debug   → build/debug/floppy_server
+make            # Release → build/release/floppy-http-server
+make debug      # Debug   → build/debug/floppy-http-server
 make all        # both
 make clean      # removes build/
 make test       # unit tests and HTTP smoke test
@@ -21,11 +23,11 @@ Release is optimized, stripped, and built without unwind tables. Debug builds wi
 ## Start
 
 ```bash
-./build/release/floppy_server
-./build/release/floppy_server --port 8080 --data data --db db
-./build/release/floppy_server --config server.conf
-./build/release/floppy_server --wsl
-./build/release/floppy_server --sha256 hallo123
+./build/release/floppy-http-server
+./build/release/floppy-http-server --port 8080 --data data --db db
+./build/release/floppy-http-server --config server.conf
+./build/release/floppy-http-server --wsl
+./build/release/floppy-http-server --sha256 hallo123
 ```
 
 - Default: `127.0.0.1:8080`, files from `data/`, databases from `db/`
