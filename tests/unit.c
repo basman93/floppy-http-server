@@ -3,6 +3,7 @@
 #include "token.h"
 #include "ini.h"
 #include "module.h"
+#include "http.h"
 #include "floppy.h"
 
 #include <stdio.h>
@@ -173,6 +174,8 @@ static void test_ini(void)
                       "data=data\n"
                       "db=db\n"
                       "wsl=0\n"
+                      "hosts=stick.local\n"
+                      "cross_site=0\n"
                       "db.blog.write=plain:admin\n"
                       "db.note.copies=1\n") == 0,
            "ini write ok");
@@ -186,6 +189,15 @@ static void test_ini(void)
     expect(tmr_copies("note") == 1, "ini copies loaded");
     expect(tmr_copies("blog") == 3, "ini copies default");
     expect(tmr_set_copies("note", 3) == 0, "ini copies reset");
+    expect(http_set_hosts("") == 0, "ini hosts reset");
+    http_set_cross_site(0);
+
+    snprintf(path, sizeof path, "%s/badhosts.conf", dir);
+    write_file(path, "hosts=bad host\n");
+    freopen("/dev/null", "w", stderr);
+    expect(ini_load(path, 1, &port, data, sizeof data, db, sizeof db, &wsl) != 0,
+           "ini reject bad hosts");
+    freopen("/dev/stderr", "w", stderr);
 
     snprintf(path, sizeof path, "%s/section.conf", dir);
     write_file(path, "[db.blog]\nwrite=plain:admin\n");

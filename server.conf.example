@@ -4,6 +4,14 @@ data=data
 db=db
 wsl=0
 
+# Extra Host names besides localhost, 127.0.0.1 and [::1].
+# Comma-separated, or * for any Host. Needed for LAN / USB access by IP.
+# hosts=192.168.0.10,stick.local
+# hosts=*
+
+# Allow foreign Origin/Referer and send CORS headers. Default 0.
+# cross_site=0
+
 # Optional per-database tokens. Empty or omitted means no token.
 # Values: plain:<token> or sha256:<64 hex chars>
 # Clients send: Authorization: Bearer <token>

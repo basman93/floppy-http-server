@@ -2,6 +2,7 @@
 #include "token.h"
 #include "module.h"
 #include "tmr.h"
+#include "http.h"
 #include "floppy.h"
 
 #include <stdio.h>
@@ -71,6 +72,8 @@ static int core_key(const char *key)
            strcmp(key, "data") == 0 ||
            strcmp(key, "db") == 0 ||
            strcmp(key, "wsl") == 0 ||
+           strcmp(key, "hosts") == 0 ||
+           strcmp(key, "cross_site") == 0 ||
            strncmp(key, "db.", 3) == 0 ||
            strncmp(key, "module.", 7) == 0;
 }
@@ -99,6 +102,18 @@ static int apply_core_key(const char *path, const char *key, const char *val,
             fprintf(stderr, "Invalid wsl value in %s\n", path);
             return -1;
         }
+    } else if (strcmp(key, "hosts") == 0) {
+        if (http_set_hosts(val) != 0) {
+            fprintf(stderr, "Invalid hosts value in %s\n", path);
+            return -1;
+        }
+    } else if (strcmp(key, "cross_site") == 0) {
+        int on;
+        if (parse_bool(val, &on) != 0) {
+            fprintf(stderr, "Invalid cross_site value in %s\n", path);
+            return -1;
+        }
+        http_set_cross_site(on);
     } else if (strncmp(key, "module.", 7) == 0) {
         if (module_queue(key + 7, val) != 0) {
             fprintf(stderr, "Invalid module '%s' in %s\n", key, path);

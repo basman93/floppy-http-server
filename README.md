@@ -27,6 +27,8 @@ Release is optimized, stripped, and built without unwind tables. Debug builds wi
 ./build/release/floppy-http-server --port 8080 --data data --db db
 ./build/release/floppy-http-server --config server.conf
 ./build/release/floppy-http-server --wsl
+./build/release/floppy-http-server --wsl --hosts 192.168.0.10
+./build/release/floppy-http-server --cross-site
 ./build/release/floppy-http-server --sha256 hallo123
 ```
 
@@ -35,6 +37,8 @@ Release is optimized, stripped, and built without unwind tables. Debug builds wi
 - `server.conf` is optional; `--config FILE` makes the given file required
 - Copy `server.conf.example` to `server.conf` for the demo tokens
 - `--wsl`: bind to `0.0.0.0`
+- `--hosts LIST`: extra `Host` names, comma-separated, or `*`
+- `--cross-site`: allow foreign `Origin`/`Referer` and send CORS headers
 - `--port N`: TCP port 1–65535
 - `--data DIR`: directory of static files
 - `--db DIR`: directory of database copies
@@ -56,12 +60,18 @@ port=8080
 data=data
 db=db
 wsl=0
+hosts=
+cross_site=0
 db.blog.write=plain:admin
 db.blog.delete=plain:admin
 db.note.copies=1
 ```
 
-Keys: `port`, `data`, `db`, `wsl`, plus optional `db.<name>.read`, `db.<name>.write`, `db.<name>.delete`, and `db.<name>.copies`. Token values: `plain:<token>` or `sha256:<64 hex>`. Empty or missing tokens leave that action open. `copies` is `1` or `3`; omitted means `3`.
+Keys: `port`, `data`, `db`, `wsl`, `hosts`, `cross_site`, plus optional `db.<name>.read`, `db.<name>.write`, `db.<name>.delete`, and `db.<name>.copies`. Token values: `plain:<token>` or `sha256:<64 hex>`. Empty or missing tokens leave that action open. `copies` is `1` or `3`; omitted means `3`.
+
+`hosts` adds allowed `Host` names besides `localhost`, `127.0.0.1`, and `[::1]`. Use a comma-separated list such as `192.168.0.10,stick.local`, or `*` for any host. Empty keeps localhost only. LAN access also needs `wsl=1` so the server binds to `0.0.0.0`.
+
+`cross_site=1` skips the Origin/Referer check on `PUT`/`POST`/`DELETE` and adds CORS headers. Default `0` keeps same-site browser writes.
 
 Optional modules:
 
@@ -115,9 +125,9 @@ Blob API (`/db/<name>`, name 1–7 characters from `a-z`, `0-9`, `_`, `-`):
 ## Security
 
 - Bind to `127.0.0.1` by default
-- `Host` must be `localhost`, `127.0.0.1`, or `[::1]` with the listen port
-- Mutating browser requests with a foreign `Origin`/`Referer` are rejected
-- No `Access-Control-Allow-Origin: *`
+- `Host` must be `localhost`, `127.0.0.1`, or `[::1]` with the listen port, unless `hosts` allows more
+- Mutating browser requests with a foreign `Origin`/`Referer` are rejected unless `cross_site=1`
+- CORS headers are sent only when `cross_site=1`
 - Socket timeout 10 seconds, static files max. 512 KB
 
 ## Modules

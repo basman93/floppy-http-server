@@ -18,6 +18,7 @@ Tiny C99 HTTP server for a floppy web app. The server serves files from `data/` 
 - POSIX and Winsock, no further dependencies
 - Database names: 1–7 characters from `a-z`, `0-9`, `_`, `-`
 - Config is `server.conf` with `key=value`, no INI sections
+- Optional LAN keys: `hosts` (comma-separated names or `*`) and `cross_site` (`0` or `1`)
 - Example config is `server.conf.example`; copy it to `server.conf`
 - Tokens: `db.<name>.read|write|delete=plain:...` or `sha256:...`
 - Copies: `db.<name>.copies=1` or `3`, default `3`

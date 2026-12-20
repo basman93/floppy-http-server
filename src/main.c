@@ -26,12 +26,14 @@
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "Usage: %s [--wsl] [--port N] [--data DIR] [--db DIR] [--config FILE]\n"
+            "Usage: %s [--wsl] [--cross-site] [--hosts LIST] [--port N] [--data DIR] [--db DIR] [--config FILE]\n"
             "       %s --sha256 TEXT\n"
             "  Bind %s:%d and serve static files from '%s'.\n"
             "  Databases are stored under '%s'.\n"
             "  Settings: defaults < %s < CLI parameters.\n"
             "  --wsl         bind 0.0.0.0 (WSL / port forward)\n"
+            "  --hosts LIST  extra Host names, comma-separated, or *\n"
+            "  --cross-site  allow foreign Origin/Referer and send CORS headers\n"
             "  --port N      TCP port (1-65535)\n"
             "  --data D      directory of static files\n"
             "  --db D        directory of database copies\n"
@@ -152,6 +154,13 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--wsl") == 0) {
             wsl = 1;
+        } else if (strcmp(argv[i], "--cross-site") == 0) {
+            http_set_cross_site(1);
+        } else if (strcmp(argv[i], "--hosts") == 0) {
+            if (i + 1 >= argc || http_set_hosts(argv[++i]) != 0) {
+                usage(argv[0]);
+                return 1;
+            }
         } else if (strcmp(argv[i], "--port") == 0) {
             if (i + 1 >= argc || parse_port(argv[++i], &port) != 0) {
                 usage(argv[0]);

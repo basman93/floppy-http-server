@@ -9,6 +9,15 @@ int http_set_data_dir(const char *dir);
 /* Listen port, used for Host and Origin checks. */
 void http_set_port(int port);
 
+/*
+ * Extra allowed Host names, comma-separated. "*" allows any Host.
+ * Empty restores localhost-only. Returns 0 on success, -1 if the list is invalid.
+ */
+int http_set_hosts(const char *list);
+
+/* 1 allows foreign Origin/Referer and sends CORS headers. Default 0. */
+void http_set_cross_site(int on);
+
 /* Handle one accepted client socket, then close it. */
 void http_handle(int fd);
 

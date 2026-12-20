@@ -26,6 +26,10 @@
 
 static char data_dir[FLOPPY_PATH_MAX] = FLOPPY_DATA_DIR;
 static int listen_port = FLOPPY_PORT;
+static char extra_hosts[FLOPPY_PATH_MAX];
+static int allow_any_host;
+static int cross_site;
+static char cors_origin[160];
 
 int http_set_data_dir(const char *dir)
 {
@@ -50,6 +54,66 @@ void http_set_port(int port)
 {
     if (port >= 1 && port <= 65535) {
         listen_port = port;
+    }
+}
+
+static int host_token_ok(const char *s, size_t n)
+{
+    size_t i;
+
+    if (n == 0 || n >= 128) {
+        return 0;
+    }
+    for (i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (!(isalnum(c) || c == '.' || c == '-' || c == '_' ||
+              c == ':' || c == '[' || c == ']')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int http_set_hosts(const char *list)
+{
+    const char *p;
+    size_t n;
+
+    extra_hosts[0] = '\0';
+    allow_any_host = 0;
+    if (list == NULL || list[0] == '\0') {
+        return 0;
+    }
+    if (strcmp(list, "*") == 0) {
+        allow_any_host = 1;
+        return 0;
+    }
+    n = strlen(list);
+    if (n >= sizeof extra_hosts) {
+        return -1;
+    }
+    p = list;
+    while (*p) {
+        const char *comma = strchr(p, ',');
+        size_t tok = comma ? (size_t)(comma - p) : strlen(p);
+        if (!host_token_ok(p, tok)) {
+            extra_hosts[0] = '\0';
+            return -1;
+        }
+        if (!comma) {
+            break;
+        }
+        p = comma + 1;
+    }
+    memcpy(extra_hosts, list, n + 1);
+    return 0;
+}
+
+void http_set_cross_site(int on)
+{
+    cross_site = on ? 1 : 0;
+    if (!cross_site) {
+        cors_origin[0] = '\0';
     }
 }
 
@@ -111,14 +175,36 @@ static int path_is_under(const char *root, const char *resolved)
     return resolved[n] == '\0' || resolved[n] == '/';
 }
 
+static int extra_host_ok(const char *name)
+{
+    const char *p = extra_hosts;
+
+    if (allow_any_host) {
+        return 1;
+    }
+    while (*p) {
+        const char *comma = strchr(p, ',');
+        size_t n = comma ? (size_t)(comma - p) : strlen(p);
+        if (strlen(name) == n && strncasecmp(name, p, n) == 0) {
+            return 1;
+        }
+        if (comma == NULL) {
+            break;
+        }
+        p = comma + 1;
+    }
+    return 0;
+}
+
 static int host_name_ok(const char *name)
 {
     return strcasecmp(name, "localhost") == 0 ||
            strcmp(name, "127.0.0.1") == 0 ||
-           strcmp(name, "[::1]") == 0;
+           strcmp(name, "[::1]") == 0 ||
+           extra_host_ok(name);
 }
 
-/* Accept localhost / 127.0.0.1 / [::1], with optional :port matching listen_port. */
+/* Accept localhost and configured hosts, with optional :port matching listen_port. */
 static int host_ok(const char *host)
 {
     char name[128];
@@ -198,6 +284,45 @@ static int local_http_url_ok(const char *url, int allow_path)
     }
     host[n] = '\0';
     return host_ok(host);
+}
+
+static int origin_chars_ok(const char *s)
+{
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c < 0x20 || c == 0x7f) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int header_value(const char *headers, const char *name, char *out, size_t outsz);
+
+static void set_cors_from_request(const char *headers)
+{
+    cors_origin[0] = '\0';
+    if (!cross_site) {
+        return;
+    }
+    if (header_value(headers, "Origin", cors_origin, sizeof cors_origin) <= 0 ||
+        cors_origin[0] == '\0' || !origin_chars_ok(cors_origin)) {
+        memcpy(cors_origin, "*", 2);
+    }
+}
+
+static void cors_headers(char *out, size_t outsz)
+{
+    if (!cross_site || cors_origin[0] == '\0') {
+        out[0] = '\0';
+        return;
+    }
+    snprintf(out, outsz,
+             "Access-Control-Allow-Origin: %s\r\n"
+             "Access-Control-Allow-Methods: GET, HEAD, PUT, POST, DELETE, OPTIONS\r\n"
+             "Access-Control-Allow-Headers: Authorization, Content-Type\r\n"
+             "Vary: Origin\r\n",
+             cors_origin);
 }
 
 static int hex_val(char c)
@@ -362,8 +487,10 @@ static void send_response(int fd, int code, const char *reason,
                           int head_only)
 {
     char hdr[1536];
+    char cors[384];
     int n;
 
+    cors_headers(cors, sizeof cors);
     n = snprintf(hdr, sizeof hdr,
                  "HTTP/1.1 %d %s\r\n"
                  "Content-Type: %s\r\n"
@@ -375,10 +502,12 @@ static void send_response(int fd, int code, const char *reason,
                  "Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n"
                  "Connection: close\r\n"
                  "%s"
+                 "%s"
                  "\r\n",
                  code, reason,
                  ctype ? ctype : "text/plain; charset=utf-8",
                  (unsigned long)body_len,
+                 cors,
                  extra ? extra : "");
     if (n < 0 || (size_t)n >= sizeof hdr) {
         return;
@@ -854,6 +983,7 @@ void http_handle(int fd)
     char te[64];
 
     sock_timeouts(fd);
+    cors_origin[0] = '\0';
 
     headers = (char *)malloc(FLOPPY_HEADER_MAX + 1);
     if (headers == NULL) {
@@ -866,6 +996,7 @@ void http_handle(int fd)
         floppy_io_close(fd);
         return;
     }
+    set_cors_from_request(headers);
 
     line_end = strstr(headers, "\r\n");
     if (line_end == NULL) {
@@ -942,8 +1073,9 @@ void http_handle(int fd)
         }
     }
 
-    if (strcmp(method, "PUT") == 0 || strcmp(method, "POST") == 0 ||
-        strcmp(method, "DELETE") == 0) {
+    if (!cross_site &&
+        (strcmp(method, "PUT") == 0 || strcmp(method, "POST") == 0 ||
+         strcmp(method, "DELETE") == 0)) {
         char origin[160];
         char referer[256];
         int ov = header_value(headers, "Origin", origin, sizeof origin);

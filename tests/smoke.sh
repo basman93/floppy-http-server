@@ -58,6 +58,9 @@ expect_code() {
 
 expect_code 200 "http://127.0.0.1:$port/"
 expect_code 200 "http://127.0.0.1:$port/demo/"
+expect_code 403 -H "Host: stick.local:$port" "http://127.0.0.1:$port/"
+expect_code 403 -X PUT -H "Origin: http://evil.test" --data-binary 'x' \
+    "http://127.0.0.1:$port/db/note"
 expect_code 404 "http://127.0.0.1:$port/db/blog"
 expect_code 401 -X PUT --data-binary 'hello' "http://127.0.0.1:$port/db/blog"
 expect_code 201 -X PUT -H 'Authorization: Bearer admin' --data-binary 'hello' \
@@ -75,6 +78,64 @@ test ! -f "$tmp/db/note2.dat"
 test ! -f "$tmp/db/note3.dat"
 expect_code 200 "http://127.0.0.1:$port/db/note"
 test "$(cat "$tmp/body")" = solo
+
+if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid=
+fi
+
+port=18082
+cat > "$tmp/lan.conf" <<'EOF'
+port=18082
+hosts=stick.local
+cross_site=0
+EOF
+"$server" --config "$tmp/lan.conf" --port "$port" --data "$tmp/data" --db "$tmp/db" \
+    >"$tmp/lan.log" 2>&1 &
+pid=$!
+i=0
+while [ "$i" -lt 50 ]; do
+    if curl -fsS "http://127.0.0.1:$port/" >/dev/null 2>&1; then
+        break
+    fi
+    i=$((i + 1))
+    sleep 0.1
+done
+expect_code 200 -H "Host: stick.local:$port" "http://127.0.0.1:$port/"
+expect_code 403 -H "Host: other.local:$port" "http://127.0.0.1:$port/"
+expect_code 201 -X PUT -H "Origin: http://stick.local:$port" --data-binary 'lan' \
+    "http://127.0.0.1:$port/db/lan"
+expect_code 403 -X PUT -H "Origin: http://evil.test" --data-binary 'x' \
+    "http://127.0.0.1:$port/db/lan"
+
+if [ -n "$pid" ]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid=
+fi
+
+port=18083
+cat > "$tmp/cors.conf" <<'EOF'
+port=18083
+cross_site=1
+EOF
+"$server" --config "$tmp/cors.conf" --port "$port" --data "$tmp/data" --db "$tmp/db" \
+    >"$tmp/cors.log" 2>&1 &
+pid=$!
+i=0
+while [ "$i" -lt 50 ]; do
+    if curl -fsS "http://127.0.0.1:$port/" >/dev/null 2>&1; then
+        break
+    fi
+    i=$((i + 1))
+    sleep 0.1
+done
+expect_code 201 -X PUT -H "Origin: http://evil.test" --data-binary 'cors' \
+    "http://127.0.0.1:$port/db/cors"
+curl -sS -D "$tmp/hdr" -o /dev/null -X OPTIONS -H "Origin: http://evil.test" \
+    "http://127.0.0.1:$port/db/cors"
+grep -qi '^Access-Control-Allow-Origin: http://evil.test' "$tmp/hdr"
 
 if [ -n "$pid" ]; then
     kill "$pid" 2>/dev/null || true
