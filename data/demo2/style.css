@@ -1,0 +1,117 @@
+:root {
+  --bg: #f4efe6;
+  --ink: #1d1a16;
+  --muted: #6b6258;
+  --card: #fffaf3;
+  --line: #d9cfc0;
+  --accent: #8a3b12;
+  --ok: #215c38;
+  --err: #8f1d1d;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0 auto;
+  max-width: 28rem;
+  padding: 1.5rem 1rem 3rem;
+  font: 16px/1.5 Georgia, "Times New Roman", serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+header, .row, nav, .scores {
+  display: flex;
+  gap: .6rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h1, h2 { margin: 0 0 .6rem; font-weight: 600; }
+h1 { margin: 0; }
+.kicker { margin: 0; color: var(--muted); font: 12px/1.2 sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+
+nav a, button, input {
+  font: inherit;
+  color: inherit;
+}
+
+nav a {
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: .35rem .7rem;
+  text-decoration: none;
+}
+
+button {
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: .35rem .7rem;
+  cursor: pointer;
+}
+
+button:disabled { opacity: .55; cursor: wait; }
+
+input {
+  width: 100%;
+  margin: .2rem 0 .8rem;
+  padding: .4rem .5rem;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+.status, .hint, .scores { font-family: sans-serif; font-size: .9rem; }
+.status, .scores { color: var(--muted); }
+.hint { color: var(--ok); }
+.status.error { color: var(--err); }
+
+.scores { margin: .2rem 0 .8rem; justify-content: flex-start; gap: 1.2rem; }
+.scores strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+#board {
+  display: block;
+  width: min(320px, 100%);
+  height: auto;
+  margin: 0 auto 1rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  image-rendering: pixelated;
+}
+
+.actions { margin-bottom: 1rem; }
+
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, 4.2rem);
+  gap: .4rem;
+  justify-content: center;
+  margin: 0 0 1rem;
+}
+
+.pad [data-dir="up"] { grid-column: 2; }
+.pad [data-dir="left"] { grid-column: 1; }
+.pad [data-dir="down"] { grid-column: 2; }
+.pad [data-dir="right"] { grid-column: 3; }
+
+#score-form, #scoreboard {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 1rem;
+  margin: 0 0 1rem;
+}
+
+#score-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#score-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: .8rem;
+  padding: .2rem 0;
+  border-top: 1px solid var(--line);
+}
+
+#score-list .pts { font-variant-numeric: tabular-nums; color: var(--muted); }

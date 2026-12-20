@@ -37,7 +37,8 @@ make debug
 - Release: `build/release/`
 - Debug: `build/debug/`
 - Default: `127.0.0.1:8080`
-- Demo: `data/demo/`, login `admin` / `admin`
+- Demo blog: `data/demo/`, login `admin` / `admin`
+- Demo snake: `data/demo2/`
 
 ## Changes
 

@@ -78,13 +78,16 @@ echo.body=pong
 
 ## Demo
 
-The example page lives under `data/demo/` and is available at http://localhost:8080/demo/. `GET /` redirects to the demo. Reading works without login. Editing: `admin` / `admin`.
+`GET /` serves `data/index.html` with links to the demos.
+
+- Blog: `data/demo/`, http://localhost:8080/demo/. Reading works without login. Editing: `admin` / `admin`.
+- Snake: `data/demo2/`, http://localhost:8080/demo2/. Play with arrows or WASD. After game over, enter a name and save. The scoreboard is stored in `/db/snake`.
 
 ## HTTP API
 
 Static files:
 
-- `GET /` serves `data/index.html`
+- `GET /` serves `data/index.html` with the demo links
 - `GET` and `HEAD` serve assets from `data/` with a matching `Content-Type` and `Cache-Control: no-store`
 - Directories such as `/demo` serve `index.html`; a missing trailing slash redirects to `/demo/`
 - `.dat`, `.tmp`, `.exe`, and paths containing `..` are rejected with `403 Forbidden`

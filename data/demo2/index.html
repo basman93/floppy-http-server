@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Floppy Snake</title>
+  <link rel="stylesheet" href="/demo2/style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <p class="kicker">Floppy demo 2</p>
+      <h1>Floppy Snake</h1>
+    </div>
+    <nav>
+      <a href="/demo/">Blog</a>
+    </nav>
+  </header>
+
+  <p id="status" class="status" role="status">Loading …</p>
+  <p class="scores">Score <strong id="score">0</strong> · Best <strong id="best">0</strong></p>
+
+  <canvas id="board" width="320" height="320" aria-label="Snake board"></canvas>
+
+  <div class="row actions">
+    <button type="button" id="btn-start">Start</button>
+    <button type="button" id="btn-pause">Pause</button>
+  </div>
+
+  <form id="score-form" hidden>
+    <h2>Save score</h2>
+    <label>Name <input id="player-name" maxlength="12" autocomplete="nickname" required></label>
+    <button type="submit" id="btn-save">Save score</button>
+  </form>
+
+  <div class="pad" aria-label="Direction pad">
+    <button type="button" data-dir="up">Up</button>
+    <button type="button" data-dir="left">Left</button>
+    <button type="button" data-dir="down">Down</button>
+    <button type="button" data-dir="right">Right</button>
+  </div>
+
+  <section id="scoreboard">
+    <h2>Scoreboard</h2>
+    <ol id="score-list"></ol>
+    <p id="score-empty" class="status">No scores yet.</p>
+  </section>
+
+  <p class="hint">Arrows or WASD. Space pauses. After game over, enter a name and save.</p>
+  <p id="disk-hint" class="hint" hidden></p>
+
+  <script src="/demo2/game.js"></script>
+</body>
+</html>
