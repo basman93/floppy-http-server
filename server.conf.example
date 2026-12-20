@@ -1,0 +1,21 @@
+# Copy to server.conf. Defaults < this file < CLI parameters.
+port=8080
+data=data
+db=db
+wsl=0
+
+# Optional per-database tokens. Empty or omitted means no token.
+# Values: plain:<token> or sha256:<64 hex chars>
+# Clients send: Authorization: Bearer <token>
+# db.<name>.read=
+# db.<name>.write=
+# db.<name>.delete=
+db.blog.write=plain:admin
+db.blog.delete=plain:admin
+
+# Optional copy count per database: 1 or 3. Omitted means 3.
+# db.note.copies=1
+
+# Optional modules. A bare file name is loaded from the current directory.
+# module.echo=echo.mod
+# echo.body=pong

@@ -31,6 +31,7 @@ Release is optimized, stripped, and built without unwind tables. Debug builds wi
 - Default: `127.0.0.1:8080`, files from `data/`, databases from `db/`
 - Precedence: default, then config, then CLI
 - `server.conf` is optional; `--config FILE` makes the given file required
+- Copy `server.conf.example` to `server.conf` for the demo tokens
 - `--wsl`: bind to `0.0.0.0`
 - `--port N`: TCP port 1–65535
 - `--data DIR`: directory of static files
@@ -40,7 +41,13 @@ Release is optimized, stripped, and built without unwind tables. Debug builds wi
 
 ## Configuration
 
-Example `server.conf`:
+Copy the example file, then edit the local copy:
+
+```bash
+cp server.conf.example server.conf
+```
+
+`server.conf` stays local and is not committed. Example contents:
 
 ```
 port=8080

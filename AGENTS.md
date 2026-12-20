@@ -18,12 +18,13 @@ Tiny C99 HTTP server for a floppy web app. The server serves files from `data/` 
 - POSIX and Winsock, no further dependencies
 - Database names: 1–7 characters from `a-z`, `0-9`, `_`, `-`
 - Config is `server.conf` with `key=value`, no INI sections
+- Example config is `server.conf.example`; copy it to `server.conf`
 - Tokens: `db.<name>.read|write|delete=plain:...` or `sha256:...`
 - Copies: `db.<name>.copies=1` or `3`, default `3`
 - Modules: `module.<name>=<path>`, then `<name>.<key>=<value>`
 - Modules include `floppy_module.h` from `include/`, not the core headers in `src/`
 - Default build has the loader only; Lua and TLS stay optional modules
-- Do not commit `server.conf` or `db/*.dat`
+- Do not commit `server.conf` or `db/*.dat`; `server.conf.example` may be committed
 
 ## Build and run
 
