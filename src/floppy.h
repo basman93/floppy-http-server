@@ -10,7 +10,7 @@
 #define FLOPPY_COPIES      3
 #define FLOPPY_PATH_MAX    512
 #define FLOPPY_FILE_MAX    (FLOPPY_PATH_MAX + 16)
-#define FLOPPY_REAL_MAX    1024
+#define FLOPPY_REAL_MAX    4096
 #define FLOPPY_HEADER_MAX  8192
 #define FLOPPY_IO_SEC      10
 #define FLOPPY_DATA_DIR    "data"

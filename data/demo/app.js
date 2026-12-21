@@ -96,8 +96,8 @@
     if (loggedIn()) {
       document.getElementById("edit-list").innerHTML = state.posts.map(function (p) {
         return "<li><span>" + escapeHtml(p.title) + "</span><span>" +
-          "<button type=\"button\" data-edit=\"" + p.id + "\">Edit</button> " +
-          "<button type=\"button\" data-del=\"" + p.id + "\">Delete</button></span></li>";
+          "<button type=\"button\" data-edit=\"" + escapeHtml(p.id) + "\">Edit</button> " +
+          "<button type=\"button\" data-del=\"" + escapeHtml(p.id) + "\">Delete</button></span></li>";
       }).join("");
     }
   }

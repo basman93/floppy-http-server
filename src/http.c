@@ -24,6 +24,10 @@
 #include <sys/time.h>
 #endif
 
+static long long io_deadline_ms;
+static char req_extra[FLOPPY_HEADER_MAX];
+static int req_extra_len;
+
 static char data_dir[FLOPPY_PATH_MAX] = FLOPPY_DATA_DIR;
 static int listen_port = FLOPPY_PORT;
 static char extra_hosts[FLOPPY_PATH_MAX];
@@ -117,6 +121,18 @@ void http_set_cross_site(int on)
     }
 }
 
+static long long now_ms(void)
+{
+#ifdef _WIN32
+    return (long long)GetTickCount64();
+#else
+    struct timeval tv;
+
+    gettimeofday(&tv, NULL);
+    return (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+#endif
+}
+
 static void sock_timeouts(int fd)
 {
 #ifdef _WIN32
@@ -130,6 +146,29 @@ static void sock_timeouts(int fd)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
 #endif
+}
+
+static int recv_timed(int fd, char *buf, int n)
+{
+    long long left = io_deadline_ms - now_ms();
+
+    if (left <= 0) {
+        return -1;
+    }
+#ifdef _WIN32
+    {
+        DWORD ms = (DWORD)left;
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof ms);
+    }
+#else
+    {
+        struct timeval tv;
+        tv.tv_sec = (time_t)(left / 1000);
+        tv.tv_usec = (suseconds_t)((left % 1000) * 1000);
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    }
+#endif
+    return floppy_io_recv(fd, buf, n);
 }
 
 static void slash_norm(char *s)
@@ -148,14 +187,20 @@ static int resolve_path(const char *in, char *out, size_t outsz)
         return -1;
     }
 #else
-    char buf[FLOPPY_REAL_MAX];
-    if (realpath(in, buf) == NULL) {
+    char *resolved;
+    size_t n;
+
+    resolved = realpath(in, NULL);
+    if (resolved == NULL) {
         return -1;
     }
-    if (strlen(buf) >= outsz) {
+    n = strlen(resolved);
+    if (n >= outsz) {
+        free(resolved);
         return -1;
     }
-    memcpy(out, buf, strlen(buf) + 1);
+    memcpy(out, resolved, n + 1);
+    free(resolved);
 #endif
     slash_norm(out);
     return 0;
@@ -546,22 +591,46 @@ static void send_api_text(int fd, int code, const char *reason, const char *msg)
              (const unsigned char *)msg, strlen(msg), 0);
 }
 
-/* Read until end of headers. Returns header length including the blank line, or -1. */
+static int find_header_end(const char *buf, int n)
+{
+    int i;
+
+    for (i = 0; i + 3 < n; i++) {
+        if (buf[i] == '\r' && buf[i + 1] == '\n' &&
+            buf[i + 2] == '\r' && buf[i + 3] == '\n') {
+            return i + 4;
+        }
+    }
+    return -1;
+}
+
+/* Read until end of headers. Extra bytes after the blank line stay in req_extra. */
 static int read_headers(int fd, char *buf, int cap, int *got)
 {
     int n = 0;
 
+    req_extra_len = 0;
     while (n < cap) {
-        int r = floppy_io_recv(fd, buf + n, 1);
+        int want = cap - n;
+        int r;
+        int end;
+
+        if (want > 1024) {
+            want = 1024;
+        }
+        r = recv_timed(fd, buf + n, want);
         if (r <= 0) {
             return -1;
         }
         n += r;
-        if (n >= 4 &&
-            buf[n - 4] == '\r' && buf[n - 3] == '\n' &&
-            buf[n - 2] == '\r' && buf[n - 1] == '\n') {
-            buf[n] = '\0';
-            *got = n;
+        end = find_header_end(buf, n);
+        if (end > 0) {
+            req_extra_len = n - end;
+            if (req_extra_len > 0) {
+                memcpy(req_extra, buf + end, (size_t)req_extra_len);
+            }
+            buf[end] = '\0';
+            *got = end;
             return 0;
         }
     }
@@ -636,13 +705,27 @@ static int parse_content_length(const char *headers, long *out, int *present)
 static int read_body(int fd, unsigned char *buf, long len)
 {
     long got = 0;
+
+    if (req_extra_len > 0) {
+        int take = req_extra_len;
+        if ((long)take > len) {
+            take = (int)len;
+        }
+        memcpy(buf, req_extra, (size_t)take);
+        if (take < req_extra_len) {
+            memmove(req_extra, req_extra + take, (size_t)(req_extra_len - take));
+        }
+        req_extra_len -= take;
+        got += take;
+    }
+
     while (got < len) {
         int want = (int)(len - got);
         int r;
         if (want > 4096) {
             want = 4096;
         }
-        r = floppy_io_recv(fd, (char *)buf + got, want);
+        r = recv_timed(fd, (char *)buf + got, want);
         if (r <= 0) {
             return -1;
         }
@@ -983,7 +1066,9 @@ void http_handle(int fd)
     char te[64];
 
     sock_timeouts(fd);
+    io_deadline_ms = now_ms() + (long long)FLOPPY_IO_SEC * 1000;
     cors_origin[0] = '\0';
+    req_extra_len = 0;
 
     headers = (char *)malloc(FLOPPY_HEADER_MAX + 1);
     if (headers == NULL) {

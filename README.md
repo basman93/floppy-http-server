@@ -67,7 +67,7 @@ db.blog.delete=plain:admin
 db.note.copies=1
 ```
 
-Keys: `port`, `data`, `db`, `wsl`, `hosts`, `cross_site`, plus optional `db.<name>.read`, `db.<name>.write`, `db.<name>.delete`, and `db.<name>.copies`. Token values: `plain:<token>` or `sha256:<64 hex>`. Empty or missing tokens leave that action open. `copies` is `1` or `3`; omitted means `3`.
+Keys: `port`, `data`, `db`, `wsl`, `hosts`, `cross_site`, plus optional `db.<name>.read`, `db.<name>.write`, `db.<name>.delete`, and `db.<name>.copies`. Token values: `plain:<token>` or `sha256:<64 hex>`. Empty or missing tokens leave that action open; that is intentional so a database can stay usable without auth. `copies` is `1` or `3`; omitted means `3`.
 
 `hosts` adds allowed `Host` names besides `localhost`, `127.0.0.1`, and `[::1]`. Use a comma-separated list such as `192.168.0.10,stick.local`, or `*` for any host. Empty keeps localhost only. LAN access also needs `wsl=1` so the server binds to `0.0.0.0`.
 
@@ -90,8 +90,8 @@ echo.body=pong
 
 `GET /` serves `data/index.html` with links to the demos.
 
-- Blog: `data/demo/`, http://localhost:8080/demo/. Reading works without login. Editing: `admin` / `admin`.
-- Snake: `data/demo2/`, http://localhost:8080/demo2/. Play with arrows or WASD. After game over, enter a name and save. The scoreboard is stored in `/db/snake`.
+- Blog: `data/demo/`, http://localhost:8080/demo/. Reading works without login. Editing: `admin` / `admin`. This login is a client-side demo; the write token is the same example password.
+- Snake: `data/demo2/`, http://localhost:8080/demo2/. Play with arrows or WASD. After game over, enter a name and save. The scoreboard is stored in `/db/snake` and stays writable without a token unless one is configured.
 
 ## HTTP API
 
@@ -108,7 +108,7 @@ Blob API (`/db/<name>`, name 1–7 characters from `a-z`, `0-9`, `_`, `-`):
 - `GET /db/<name>`: repaired raw stream, `application/octet-stream`, or `404`
 - `HEAD /db/<name>`: existence and `Content-Length` without reading content
 - `PUT` / `POST`: raw body, `201` on create, `200` on update
-- `DELETE`: removes the copies, `204` or `404`
+- `DELETE`: removes every copy `1`–`3`, `204` or `404`
 - `OPTIONS`: `204`
 - Configured tokens require `Authorization: Bearer <token>`, otherwise `401`
 - Maximum blob size: 400 KB, otherwise `413`
@@ -126,9 +126,12 @@ Blob API (`/db/<name>`, name 1–7 characters from `a-z`, `0-9`, `_`, `-`):
 
 - Bind to `127.0.0.1` by default
 - `Host` must be `localhost`, `127.0.0.1`, or `[::1]` with the listen port, unless `hosts` allows more
-- Mutating browser requests with a foreign `Origin`/`Referer` are rejected unless `cross_site=1`
+- Mutating requests with a foreign `Origin`/`Referer` are rejected unless `cross_site=1`
+- Missing `Origin` and `Referer` stay allowed so CLI clients such as `curl` can write
 - CORS headers are sent only when `cross_site=1`
-- Socket timeout 10 seconds, static files max. 512 KB
+- Empty or omitted tokens leave that database action open
+- Database copies are opened without following symlinks
+- Request read timeout 10 seconds, static files max. 512 KB
 
 ## Modules
 
@@ -154,8 +157,8 @@ The ABI is in `include/floppy_module.h`. A module includes that header only and 
 | Static file size | 512 KB |
 | Request headers | 8192 bytes |
 | Path buffer | 512 bytes |
-| Resolved path | 1024 bytes |
-| Socket timeout | 10 seconds |
+| Resolved path | 4096 bytes |
+| Request read timeout | 10 seconds |
 | Token length | 64 characters |
 | Token slots | 16 databases |
 | Modules | 8 |

@@ -8,8 +8,14 @@
 
 #ifdef _WIN32
 #include <io.h>
+#include <fcntl.h>
+#include <stdint.h>
 #include <windows.h>
+#ifndef ELOOP
+#define ELOOP 114
+#endif
 #else
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #endif
@@ -153,6 +159,80 @@ static int is_link(const char *path)
 #endif
 }
 
+static int fd_is_reg(int fd)
+{
+#ifdef _WIN32
+    struct _stat st;
+    return _fstat(fd, &st) == 0 && (st.st_mode & _S_IFREG) != 0;
+#else
+    struct stat st;
+    return fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+#endif
+}
+
+static FILE *open_nofollow(const char *path, int write)
+{
+#ifdef _WIN32
+    HANDLE h;
+    int fd;
+    DWORD access = write ? GENERIC_WRITE : GENERIC_READ;
+    DWORD disp = write ? CREATE_ALWAYS : OPEN_EXISTING;
+    DWORD flags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT;
+
+    h = CreateFileA(path, access, FILE_SHARE_READ, NULL, disp, flags, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        return NULL;
+    }
+    {
+        BY_HANDLE_FILE_INFORMATION info;
+        if (!GetFileInformationByHandle(h, &info) ||
+            (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            CloseHandle(h);
+            errno = ELOOP;
+            return NULL;
+        }
+    }
+    fd = _open_osfhandle((intptr_t)h, write ? _O_WRONLY : _O_RDONLY);
+    if (fd < 0) {
+        CloseHandle(h);
+        return NULL;
+    }
+    if (!fd_is_reg(fd)) {
+        _close(fd);
+        errno = ELOOP;
+        return NULL;
+    }
+    {
+        FILE *f = _fdopen(fd, write ? "wb" : "rb");
+        if (f == NULL) {
+            _close(fd);
+            return NULL;
+        }
+        return f;
+    }
+#else
+    int flags = write ? (O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW)
+                      : (O_RDONLY | O_NOFOLLOW);
+    int fd = open(path, flags, 0600);
+    FILE *f;
+
+    if (fd < 0) {
+        return NULL;
+    }
+    if (!fd_is_reg(fd)) {
+        close(fd);
+        errno = ELOOP;
+        return NULL;
+    }
+    f = fdopen(fd, write ? "wb" : "rb");
+    if (f == NULL) {
+        close(fd);
+        return NULL;
+    }
+    return f;
+#endif
+}
+
 static int file_size(const char *path, long *out, int *exists)
 {
 #ifdef _WIN32
@@ -284,7 +364,7 @@ static int write_tmp_copy(const char *name, int copy, const unsigned char *data,
         remove(tmp);
     }
 
-    f = fopen(tmp, "wb");
+    f = open_nofollow(tmp, 1);
     if (f == NULL) {
         return -1;
     }
@@ -377,9 +457,14 @@ static int read_copy(const char *name, int copy, unsigned char **out, long *out_
         return 0;
     }
 
-    f = fopen(path, "rb");
+    f = open_nofollow(path, 0);
     if (f == NULL) {
         if (errno == ENOENT) {
+            return 0;
+        }
+        if (errno == ELOOP) {
+            *present = 1;
+            *out_len = -1;
             return 0;
         }
         return -1;
@@ -665,30 +750,34 @@ int tmr_write(const char *name, const unsigned char *data, size_t len)
 int tmr_delete(const char *name)
 {
     int i;
-    int present[FLOPPY_COPIES];
-    long sz[FLOPPY_COPIES];
-    int rc;
+    int any = 0;
     int failed = 0;
 
     if (!tmr_name_ok(name)) {
         return -1;
     }
-    rc = copies_exist(name, tmr_copies(name), present, sz);
-    if (rc < 0) {
-        return -1;
-    }
-    if (rc == 1) {
-        return 1;
-    }
     for (i = 0; i < FLOPPY_COPIES; i++) {
         char path[FLOPPY_FILE_MAX];
         char tmp[FLOPPY_FILE_MAX];
+        int present = 0;
+        long sz = 0;
+
         copy_path(path, sizeof path, name, i + 1, ".dat");
         copy_path(tmp, sizeof tmp, name, i + 1, ".tmp");
         remove(tmp);
-        if (present[i] && remove(path) != 0 && errno != ENOENT) {
+        if (file_size(path, &sz, &present) != 0) {
+            return -1;
+        }
+        if (!present) {
+            continue;
+        }
+        any = 1;
+        if (remove(path) != 0 && errno != ENOENT) {
             failed = 1;
         }
+    }
+    if (!any) {
+        return 1;
     }
     return failed ? -1 : 0;
 }

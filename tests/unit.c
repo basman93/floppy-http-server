@@ -76,9 +76,36 @@ static void test_tmr(void)
     expect(tmr_read("scratch", &out, &len) == 0 && len == 5 && memcmp(out, "hello", 5) == 0,
            "tmr heal");
     free(out);
+    out = NULL;
+    {
+        char path[128];
+        char buf[8];
+        size_t n;
+        snprintf(path, sizeof path, "%s/scratch2.dat", dir);
+        f = fopen(path, "rb");
+        expect(f != NULL, "healed copy exists");
+        if (f != NULL) {
+            n = fread(buf, 1, sizeof buf, f);
+            fclose(f);
+            expect(n == 5 && memcmp(buf, "hello", 5) == 0, "tmr read rewrites damaged copy");
+        }
+    }
 
     expect(tmr_delete("scratch") == 0, "tmr delete");
     expect(tmr_read("scratch", &out, &len) == 1, "tmr missing after delete");
+
+    expect(tmr_write("scratch", (const unsigned char *)"hello", 5) == 0, "tmr rewrite");
+    {
+        char path[128];
+        snprintf(path, sizeof path, "%s/scratch2.dat", dir);
+        expect(unlink(path) == 0, "unlink copy 2");
+        expect(symlink("/etc/passwd", path) == 0, "symlink copy 2");
+    }
+    expect(tmr_read("scratch", &out, &len) == 0 && len == 5 && memcmp(out, "hello", 5) == 0,
+           "tmr ignore symlink copy");
+    free(out);
+    out = NULL;
+    expect(tmr_delete("scratch") == 0, "tmr delete after symlink");
 
     expect(tmr_set_copies("scratch", 1) == 0, "tmr copies 1");
     expect(tmr_copies("scratch") == 1, "tmr copies lookup");
@@ -123,6 +150,36 @@ static void test_tmr(void)
         }
     }
     expect(tmr_delete("scratch") == 0, "tmr delete after copies");
+
+    expect(tmr_set_copies("scratch", 3) == 0, "tmr copies 3 again");
+    expect(tmr_write("scratch", (const unsigned char *)"keep-me", 7) == 0, "tmr write keep");
+    expect(tmr_set_copies("scratch", 1) == 0, "tmr copies 1 leftover");
+    expect(tmr_delete("scratch") == 0, "tmr delete leftovers");
+    {
+        char p1[128];
+        char p2[128];
+        char p3[128];
+        snprintf(p1, sizeof p1, "%s/scratch1.dat", dir);
+        snprintf(p2, sizeof p2, "%s/scratch2.dat", dir);
+        snprintf(p3, sizeof p3, "%s/scratch3.dat", dir);
+        f = fopen(p1, "rb");
+        expect(f == NULL, "deleted copy 1");
+        if (f != NULL) {
+            fclose(f);
+        }
+        f = fopen(p2, "rb");
+        expect(f == NULL, "deleted leftover copy 2");
+        if (f != NULL) {
+            fclose(f);
+        }
+        f = fopen(p3, "rb");
+        expect(f == NULL, "deleted leftover copy 3");
+        if (f != NULL) {
+            fclose(f);
+        }
+    }
+    expect(tmr_set_copies("scratch", 3) == 0, "tmr copies reset");
+    expect(tmr_read("scratch", &out, &len) == 1, "tmr gone after leftover delete");
 
     {
         char cmd[160];

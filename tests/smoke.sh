@@ -78,6 +78,27 @@ test ! -f "$tmp/db/note2.dat"
 test ! -f "$tmp/db/note3.dat"
 expect_code 200 "http://127.0.0.1:$port/db/note"
 test "$(cat "$tmp/body")" = solo
+printf 'keep-me' > "$tmp/db/note1.dat"
+printf 'keep-me' > "$tmp/db/note2.dat"
+printf 'keep-me' > "$tmp/db/note3.dat"
+expect_code 204 -X DELETE "http://127.0.0.1:$port/db/note"
+test ! -f "$tmp/db/note1.dat"
+test ! -f "$tmp/db/note2.dat"
+test ! -f "$tmp/db/note3.dat"
+expect_code 404 "http://127.0.0.1:$port/db/note"
+
+deep="$tmp/long"
+mkdir -p "$deep"
+i=0
+while [ "$i" -lt 120 ]; do
+    deep="$deep/abcdefghij"
+    i=$((i + 1))
+done
+mkdir -p "$deep"
+printf 'SECRET\n' > "$deep/secret.txt"
+ln -s "$deep/secret.txt" "$tmp/data/longlink"
+expect_code 404 "http://127.0.0.1:$port/longlink"
+expect_code 200 "http://127.0.0.1:$port/"
 
 if [ -n "$pid" ]; then
     kill "$pid" 2>/dev/null || true
